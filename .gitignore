@@ -1,3 +1,5 @@
 .idea
 /p-docs/
 /logs/
+kernel8.elf
+kernel8.img
