@@ -26,14 +26,18 @@ BOOT_TIMEOUT = 20.0     # seconds to wait for the kernel after GDB detaches
 COMMAND_TIMEOUT = 10.0  # seconds to wait after sending a crash-test command
 LOG_DIR = Path("logs")
 
-GDB_CMD = [
-    "aarch64-elf-gdb", "-batch", ELF,
-    "-ex", "target extended-remote :3333",
-    "-ex", "load",
-    "-ex", "set $pc = 0x80000",
-    "-ex", "monitor resume",
-    "-ex", "detach",
-]
+DEFAULT_ELF = "kernel8.elf"
+
+
+def gdb_cmd(elf):
+    return [
+        "aarch64-elf-gdb", "-batch", str(elf),
+        "-ex", "target extended-remote :3333",
+        "-ex", "load",
+        "-ex", "set $pc = 0x80000",
+        "-ex", "monitor resume",
+        "-ex", "detach",
+    ]
 
 
 def wait_for(port, markers, timeout):
@@ -61,10 +65,13 @@ def classify(marker):
     return "hung"
 
 
-def reset_pi():
+def reset_pi(elf):
     """Load the ELF and restart the core through OpenOCD/GDB."""
+    elf = Path(elf)
+    if not elf.is_file():
+        raise FileNotFoundError(f"ELF not found: {elf}")
     try:
-        result = subprocess.run(GDB_CMD, capture_output=True, text=True, timeout=30)
+        result = subprocess.run(gdb_cmd(elf), capture_output=True, text=True, timeout=30)
     except subprocess.TimeoutExpired as e:
         raise RuntimeError(f"GDB timed out after {e.timeout}s; is OpenOCD running?") from e
     if result.returncode != 0:
@@ -72,7 +79,7 @@ def reset_pi():
     return result
 
 
-def run(port_name=PORT, crash_cmd=None):
+def run(elf=DEFAULT_ELF, port_name=PORT, crash_cmd=None):
     """Reboot the Pi and report the outcome.
 
     If `crash_cmd` is given (e.g. b"panic"), it is sent once the shell is up
@@ -86,8 +93,7 @@ def run(port_name=PORT, crash_cmd=None):
     with serial.Serial(port_name, BAUD, timeout=0.1) as port:
         # Drop stale output so an old "/$ " can't count as a new boot.
         port.reset_input_buffer()
-
-        reset_pi()
+        reset_pi(elf)
 
         markers = (BOOT_MARKER, PANIC_MARKER)
         marker, data = wait_for(port, markers, BOOT_TIMEOUT)
@@ -112,11 +118,23 @@ def run(port_name=PORT, crash_cmd=None):
 
 
 if __name__ == "__main__":
-    cmd = sys.argv[1].encode() if len(sys.argv) > 1 else None
-    res = run(crash_cmd=cmd)
+    import argparse
+
+    ap = argparse.ArgumentParser(description="Reboot the Pi 5 and classify the boot.")
+    ap.add_argument("elf", nargs="?", default=DEFAULT_ELF, help="kernel ELF to load")
+    ap.add_argument("--port", default=PORT, help="serial device")
+    ap.add_argument("--cmd", help="shell command to send after boot, e.g. panic")
+    args = ap.parse_args()
+
+    res = run(
+        elf=args.elf,
+        port_name=args.port,
+        crash_cmd=args.cmd.encode() if args.cmd else None,
+    )
     print(res["outcome"])
     if res["crash_data"] is not None:
-        print("---- crash data ----")
-        print(res["crash_data"])
+        from src.decode import decode, format_report
+        report = decode(res["crash_data"], args.elf)
+        print(format_report(report) if report else res["crash_data"])
     print(f"log: {res['log']}", file=sys.stderr)
     sys.exit({"booted": 0, "panic": 1, "hung": 2}[res["outcome"]])
