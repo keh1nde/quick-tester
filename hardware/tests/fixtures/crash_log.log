@@ -1,0 +1,18 @@
+UART successfully initialized.
+Page Frame Allocator and MMU initialized.
+Heap allocator initialized.
+fs_init done.
+
+kehinde-kernel v1.1.1
+Authored by Kehinde Adeoso
+Finished May 13, 2026. Updated June 2, 2026
+Type 'help' for a list of commands.
+/$ crash_data
+
+[PANIC BEGIN]
+kind=exception
+msg=Data Abort from the same EL (load/store to an unmapped or wrong-permission VA)
+ESR=0x0000000096000044
+FAR=0x0A00000100000000
+ELR=0x0000000000083D70
+[PANIC END]
