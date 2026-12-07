@@ -5,3 +5,4 @@ kernel8.elf
 kernel8.img
 kehinde-kernel/
 stub.elf
+__pycache__
