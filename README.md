@@ -28,6 +28,8 @@ Mac <─ USB ── Debug Probe <── UART ─ Pi 5   (watch what it prints)
 4. **Decide:** `/$ ` means booted, `[PANIC END]` means panic, neither means hung.
 5. **Decode:** the exception class comes from `ESR`, the source line from `ELR` with `addr2line`, and the memory region from `FAR`.
 
+When a run hangs, `run.py` also pauses the CPU over SWD and reports the source line it was stopped on.
+
 The signature (exception class and `ELR`) is the same each time the same build hits the same bug.
 
 ## Requirements
@@ -173,4 +175,4 @@ docs/               project proposal
 
 ## AI assistance
 
-Claude (Anthropic) was used on this project. It wrote the kernel's warm-reset routine and panic reporting code, advised on the harness design and debugging, wrote `start.sh`, and drafted this README.
+Claude (Anthropic) was used on this project. It wrote the kernel's warm-reset routine and panic reporting code, advised on the harness design and debugging, wrote `start.sh` and the hang location step, and drafted this README.

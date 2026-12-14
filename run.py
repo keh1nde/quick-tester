@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """Build the kernel, reboot the Pi 5 and report how it went."""
 import argparse
+import re
 import subprocess
 import sys
 from pathlib import Path
 
 from bench import PORT, run as run_bench
-from decode.decode import decode, format_report
+from decode.decode import decode, format_report, symbolize
 
 KERNEL_DIR = Path(__file__).resolve().parent / "kehinde-kernel"
 ELF = KERNEL_DIR / "kernel8.elf"
@@ -18,6 +19,36 @@ def build():
     make = ["make", "-C", str(KERNEL_DIR)]
     subprocess.run([*make, "clean"], check=True)
     subprocess.run([*make, "BOARD=PI5", "TEST_MODE=1"], check=True)
+
+
+def locate_hang(elf):
+    """Pause core 0 over SWD and return (pc, function, 'file:line').
+
+    Written by Claude.
+    """
+    out = subprocess.run(
+        ["aarch64-elf-gdb", "-batch", str(elf),
+         "-ex", "target extended-remote :3333",  # attaching pauses the core
+         "-ex", r'printf "PC=0x%lx\n", $pc',
+         "-ex", "detach"],
+        capture_output=True, text=True, check=True, timeout=30,
+    ).stdout
+    match = re.search(r"^PC=(0x[0-9a-f]+)$", out, re.MULTILINE)
+    if match is None:
+        raise RuntimeError("GDB did not report a program counter")
+    pc = int(match.group(1), 16)
+    return (pc, *symbolize(pc, elf, KERNEL_DIR))
+
+
+def report_hang(elf):
+    """Print where a hung kernel is. A failure here never changes the verdict."""
+    try:
+        pc, func, loc = locate_hang(elf)
+    except (subprocess.SubprocessError, RuntimeError, OSError) as e:
+        print(f"could not locate the hang: {e}", file=sys.stderr)
+        return
+    print("---- hang location ----")
+    print(f"PC:        {pc:#x}  {func}  {loc}")
 
 
 def parse_args():
@@ -42,6 +73,9 @@ def main():
 
         print(result["outcome"])
         print(f"log: {result['log']}")
+
+        if result["outcome"] == "hung":
+            report_hang(ELF)
 
         if result["crash_data"] is not None:
             report = decode(result["crash_data"], ELF, kernel_dir=KERNEL_DIR)
